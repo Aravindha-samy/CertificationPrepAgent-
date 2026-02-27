@@ -3,13 +3,20 @@ Foundry Client - Unified Azure AI Foundry project client
 Following Microsoft Foundry SDK 2.x patterns
 """
 from azure.ai.projects import AIProjectClient
-from azure.ai.projects.models import AgentThreadCreationOptions
+from azure.ai.projects.models import PromptAgentDefinition
 from azure.identity import DefaultAzureCredential
 from config import config
 from loguru import logger
-from typing import Optional
 import os
+from dotenv import load_dotenv
 
+load_dotenv()
+
+# Initialize the AI Project Client
+project_client = AIProjectClient(
+    endpoint=os.environ["PROJECT_ENDPOINT"],
+    credential=DefaultAzureCredential(),
+)
 
 class FoundryClient:
     """
@@ -132,3 +139,44 @@ class FoundryClient:
 
 # Global singleton instance
 foundry_client = FoundryClient()
+
+# Create a new agent version
+def create_agent():
+    agent = project_client.agents.create_version(
+        agent_name=os.environ["AGENT_NAME"],
+        definition=PromptAgentDefinition(
+            model=os.environ["MODEL_DEPLOYMENT_NAME"],
+            instructions="You are a helpful assistant that answers general questions",
+        ),
+    )
+    print(f"Agent created (id: {agent.id}, name: {agent.name}, version: {agent.version})")
+
+# Interact with the agent
+def interact_with_agent():
+    agent_name = os.environ["AGENT_NAME"]
+    openai_client = project_client.get_openai_client()
+
+    # Optional: Create a conversation
+    conversation = openai_client.conversations.create()
+    print(f"Created conversation (id: {conversation.id})")
+
+    # Chat with the agent
+    response = openai_client.responses.create(
+        conversation=conversation.id,  # Optional conversation context for multi-turn
+        extra_body={"agent_reference": {"name": agent_name, "type": "agent_reference"}},
+        input="What is the size of France in square miles?",
+    )
+    print(f"Response output: {response.output_text}")
+
+    # Optional: Ask a follow-up question
+    response = openai_client.responses.create(
+        conversation=conversation.id,
+        extra_body={"agent_reference": {"name": agent_name, "type": "agent_reference"}},
+        input="And what is the capital city?",
+    )
+    print(f"Response output: {response.output_text}")
+
+# Example usage
+if __name__ == "__main__":
+    create_agent()
+    interact_with_agent()

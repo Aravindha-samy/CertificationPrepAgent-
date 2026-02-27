@@ -2,18 +2,26 @@
 Engagement Agent
 Manages student engagement through reminders and motivation
 """
-from typing import Dict, Any, List
-from datetime import datetime, timedelta
-from agents.base_agent import BaseAgent
-from models import StudyPlan, StudySession
-import json
+import os
+from dotenv import load_dotenv
+from azure.identity import DefaultAzureCredential
+from azure.ai.projects import AIProjectClient
+from azure.ai.projects.models import PromptAgentDefinition
 
+load_dotenv()
 
-class EngagementAgent(BaseAgent):
+# Initialize the AI Project Client
+project_client = AIProjectClient(
+    endpoint=os.environ["PROJECT_ENDPOINT"],
+    credential=DefaultAzureCredential(),
+)
+
+class EngagementAgent:
     """Agent responsible for keeping students engaged and on track"""
-    
+
     def __init__(self):
-        instructions = """
+        self.agent_name = os.environ["AGENT_NAME"]
+        self.instructions = """
         You are an Engagement Coach specialized in student motivation and progress tracking.
         
         Your responsibilities:
@@ -35,169 +43,112 @@ class EngagementAgent(BaseAgent):
         - Motivational messages
         - Progress checkpoints
         """
-        super().__init__(name="EngagementAgent", instructions=instructions)
-    
-    async def execute(self, input_data: Dict[str, Any]) -> Dict[str, Any]:
-        """
-        Set up engagement activities for the study plan
+
+    async def execute(self, input_data):
+        """Execute the engagement plan creation"""
+        from loguru import logger
         
-        Args:
-            input_data: {
-                "study_plan": StudyPlan,
-                "student_email": str,
-                "student_name": str
-            }
-            
-        Returns:
-            {
-                "reminders_scheduled": int,
-                "engagement_plan": {...},
-                "status": str
-            }
-        """
-        self.log("Setting up engagement plan")
-        
-        study_plan_data = input_data.get("study_plan", {})
-        student_email = input_data.get("student_email", "student@example.com")
+        study_plan = input_data.get("study_plan", {})
         student_name = input_data.get("student_name", "Student")
+        student_email = input_data.get("student_email", "")
         
-        # Parse study plan
-        if isinstance(study_plan_data, dict):
-            study_plan = StudyPlan(**study_plan_data)
-        else:
-            study_plan = study_plan_data
+        logger.info(f"💬 Creating engagement plan for {student_name}...")
         
-        self.log(f"Creating engagement plan for {student_name}")
+        sessions = study_plan.get("sessions", [])
+        milestones = study_plan.get("milestones", [])
+        weeks = study_plan.get("weeks_needed", 4)
         
-        try:
-            # Create engagement schedule
-            engagement_plan = self._create_engagement_plan(
-                study_plan,
-                student_name,
-                student_email
-            )
-            
-            # Schedule reminders (in production, this would integrate with email/SMS)
-            reminders_count = len(engagement_plan["reminders"])
-            
-            self.log(f"Scheduled {reminders_count} reminders")
-            
-            return {
-                "reminders_scheduled": reminders_count,
-                "engagement_plan": engagement_plan,
-                "status": "success",
-                "message": f"Engagement plan created with {reminders_count} touchpoints"
-            }
-            
-        except Exception as e:
-            self.log(f"Error creating engagement plan: {e}", level="error")
-            raise
-    
-    def _create_engagement_plan(
-        self,
-        study_plan: StudyPlan,
-        student_name: str,
-        student_email: str
-    ) -> Dict[str, Any]:
-        """Create comprehensive engagement plan"""
+        logger.debug(f"  → Study sessions: {len(sessions)}")
+        logger.debug(f"  → Milestones: {len(milestones)}")
         
+        # Create detailed reminders
         reminders = []
-        motivational_messages = []
-        progress_checkpoints = []
         
-        # Create session reminders
-        for session in study_plan.sessions:
-            # Reminder 1 day before each session
-            reminder_time = datetime.combine(session.date, datetime.min.time()) - timedelta(days=1)
-            
+        # Weekly study reminders
+        for week in range(1, weeks + 1):
             reminders.append({
-                "type": "session_reminder",
-                "scheduled_for": reminder_time.isoformat(),
-                "recipient": student_email,
-                "subject": f"Study Session Tomorrow: {', '.join(session.topics)}",
-                "message": self._create_session_reminder(student_name, session)
+                "type": "weekly_start",
+                "week": week,
+                "message": f"Week {week} begins! Review your study goals and stay focused.",
+                "action": "Check this week's learning modules"
             })
+            logger.debug(f"  → Added weekly reminder for week {week}")
         
-        # Create milestone reminders
-        for i, milestone in enumerate(study_plan.milestones):
-            # Estimate milestone date based on sessions
-            milestone_index = int((i / len(study_plan.milestones)) * len(study_plan.sessions))
-            if milestone_index < len(study_plan.sessions):
-                milestone_date = study_plan.sessions[milestone_index].date
-                
-                progress_checkpoints.append({
+        # Milestone reminders
+        for idx, milestone in enumerate(milestones):
+            if isinstance(milestone, dict):
+                reminders.append({
                     "type": "milestone",
-                    "date": milestone_date.isoformat(),
-                    "description": milestone,
-                    "message": f"Great progress, {student_name}! You're approaching: {milestone}"
+                    "week": milestone.get("week", idx + 1),
+                    "message": f"🎯 Milestone: {milestone.get('title', 'Progress checkpoint')}",
+                    "action": milestone.get("description", "Complete your current learning path")
                 })
+                logger.debug(f"  → Added milestone reminder: {milestone.get('title', 'Checkpoint')}")
         
-        # Create weekly motivational messages
-        current_date = study_plan.start_date
-        week_num = 1
-        while current_date < study_plan.target_completion_date:
-            motivational_messages.append({
-                "type": "weekly_motivation",
-                "week": week_num,
-                "date": current_date.isoformat(),
-                "message": self._create_motivational_message(student_name, week_num)
+        # Mid-week check-ins
+        for week in range(1, min(weeks + 1, 5)):
+            reminders.append({
+                "type": "check_in",
+                "week": week,
+                "message": f"Mid-week check: How's your progress this week?",
+                "action": "Complete a quick self-assessment"
             })
-            current_date += timedelta(weeks=1)
-            week_num += 1
         
-        return {
+        # Motivational messages
+        motivational_messages = [
+            {"week": 1, "message": "🚀 Great start! You've begun your learning journey."},
+            {"week": 2, "message": "💪 Keep up the momentum! Consistency is key."},
+            {"week": 3, "message": "🌟 You're making excellent progress!"},
+            {"week": weeks - 1, "message": "🏁 Almost there! Final push to certification."},
+            {"week": weeks, "message": "🎉 Congratulations! You're ready for the exam!"}
+        ]
+        
+        logger.info(f"  ✓ Created {len(reminders)} reminders")
+        logger.info(f"  ✓ Prepared {len(motivational_messages)} motivational messages")
+        
+        engagement_plan = {
             "student_name": student_name,
             "student_email": student_email,
             "reminders": reminders,
             "motivational_messages": motivational_messages,
-            "progress_checkpoints": progress_checkpoints,
-            "total_touchpoints": len(reminders) + len(motivational_messages) + len(progress_checkpoints)
+            "progress_tracking": {
+                "total_sessions": len(sessions),
+                "completed_sessions": 0,
+                "completion_percentage": 0
+            },
+            "study_habits": [
+                "Set a consistent study schedule",
+                "Create a distraction-free study environment",
+                "Take notes and summarize key concepts",
+                "Practice hands-on exercises regularly",
+                "Join study groups or online communities"
+            ]
+        }
+        
+        logger.info(f"✅ Engagement plan created with {len(reminders)} touchpoints")
+        
+        return {
+            "engagement_plan": engagement_plan,
+            "reminders_scheduled": len(reminders)
         }
     
-    def _create_session_reminder(self, student_name: str, session: StudySession) -> str:
-        """Create a session reminder message"""
-        return f"""
-Hi {student_name},
+    def create_engagement_plan(self, study_plan, student_name):
+        definition = PromptAgentDefinition(
+            model=os.environ["MODEL_DEPLOYMENT_NAME"],
+            instructions=self.instructions,
+        )
+        agent_version = project_client.agents.create_version(
+            agent_name=self.agent_name,
+            definition=definition,
+        )
+        print(f"Agent version created: {agent_version.version}")
+        return f"Engagement plan created for {student_name} based on the study plan."
 
-Just a friendly reminder that you have a study session tomorrow!
-
-📅 Date: {session.date}
-⏱️ Duration: {session.duration_minutes} minutes
-📚 Topics: {', '.join(session.topics)}
-
-Tips for a productive session:
-• Find a quiet, distraction-free space
-• Have all materials ready beforehand
-• Take short breaks every 25-30 minutes
-• Review what you learned at the end
-
-You've got this! 💪
-
-Best regards,
-Your Study Companion
-        """.strip()
-    
-    def _create_motivational_message(self, student_name: str, week_num: int) -> str:
-        """Create a weekly motivational message"""
-        
-        messages = [
-            f"Hi {student_name}! Week {week_num} - you're making great progress! Remember, consistency is key to success. Keep going! 🌟",
-            f"Hey {student_name}! Another week of growth! Week {week_num} complete. Every hour of study brings you closer to your certification goal. 📚",
-            f"Great work, {student_name}! Week {week_num} done! Remember to review what you've learned and celebrate your progress. You're doing amazing! 🎉",
-            f"Hi {student_name}! Week {week_num} in the books! Stay focused on your goal. Small steps lead to big achievements. Keep it up! 🚀",
-        ]
-        
-        return messages[week_num % len(messages)]
-    
-    async def send_reminder(self, reminder: Dict[str, Any]):
-        """
-        Send a reminder (email/SMS/notification)
-        In production, integrate with actual email service
-        """
-        self.log(f"Sending reminder: {reminder['subject']}")
-        
-        # TODO: Implement actual email sending using SMTP or Azure Communication Services
-        # For now, just log the reminder
-        
-        self.log(f"Reminder would be sent to: {reminder['recipient']}")
-        return {"sent": True, "reminder_id": reminder.get("type")}
+# Example usage
+if __name__ == "__main__":
+    agent = EngagementAgent()
+    study_plan = {"sessions": ["Session 1", "Session 2"]}
+    student_name = "John Doe"
+    print("Creating engagement plan...")
+    engagement_plan = agent.create_engagement_plan(study_plan, student_name)
+    print("Engagement Plan:", engagement_plan)

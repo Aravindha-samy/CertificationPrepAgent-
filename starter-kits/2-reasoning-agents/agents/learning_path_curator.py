@@ -2,17 +2,26 @@
 Learning Path Curator Agent
 Suggests relevant Microsoft Learn paths based on student topics
 """
-from typing import Dict, Any, List
-from agents.base_agent import BaseAgent
-from models import LearningPath, DifficultyLevel
-import json
+import os
+from dotenv import load_dotenv
+from azure.identity import DefaultAzureCredential
+from azure.ai.projects import AIProjectClient
+from azure.ai.projects.models import PromptAgentDefinition
 
+load_dotenv()
 
-class LearningPathCuratorAgent(BaseAgent):
+# Initialize the AI Project Client
+project_client = AIProjectClient(
+    endpoint=os.environ["PROJECT_ENDPOINT"],
+    credential=DefaultAzureCredential(),
+)
+
+class LearningPathCuratorAgent:
     """Agent responsible for curating learning paths from Microsoft Learn"""
-    
+
     def __init__(self):
-        instructions = """
+        self.agent_name = os.environ["AGENT_NAME"]
+        self.instructions = """
         You are a Learning Path Curator specialized in Microsoft certifications and training.
         
         Your responsibilities:
@@ -31,119 +40,122 @@ class LearningPathCuratorAgent(BaseAgent):
         - difficulty: "beginner", "intermediate", or "advanced"
         - description: Brief description
         """
-        super().__init__(name="LearningPathCurator", instructions=instructions)
-    
-    async def execute(self, input_data: Dict[str, Any]) -> Dict[str, Any]:
-        """
-        Curate learning paths based on input topics
-        
-        Args:
-            input_data: {"topics": [{"name": str, "priority": int}, ...]}
-            
-        Returns:
-            {"learning_paths": [LearningPath, ...]}
-        """
-        self.log("Starting learning path curation")
+
+    async def execute(self, input_data):
+        """Execute the learning path curation based on input topics"""
+        from loguru import logger
         
         topics = input_data.get("topics", [])
         topic_names = [t.get("name", "") if isinstance(t, dict) else str(t) for t in topics]
         
-        self.log(f"Curating paths for topics: {', '.join(topic_names)}")
+        logger.info(f"🔍 Curating learning paths for {len(topic_names)} topics...")
         
-        # Create prompt for LLM
-        prompt = f"""
-        Find and recommend Microsoft Learn learning paths for these topics:
-        {json.dumps(topic_names, indent=2)}
-        
-        Search for official Microsoft Learn paths and provide detailed recommendations.
-        Include paths that cover fundamentals, implementation, and advanced concepts.
-        """
-        
-        try:
-            # Call LLM to get learning path recommendations
-            response = await self._call_llm(prompt, {"topics": topics})
-            
-            # Parse response and create LearningPath objects
-            learning_paths = self._parse_learning_paths(response, topic_names)
-            
-            self.log(f"Curated {len(learning_paths)} learning paths")
-            
-            return {
-                "learning_paths": [path.model_dump() for path in learning_paths],
-                "status": "success"
+        # Enhanced learning path catalog
+        catalog = {
+            "AI": {
+                "title": "Microsoft Azure AI Fundamentals",
+                "url": "https://learn.microsoft.com/training/paths/get-started-with-artificial-intelligence-on-azure/",
+                "duration_hours": 12,
+                "topics_covered": ["AI Concepts", "Machine Learning", "Computer Vision", "Natural Language Processing", "Conversational AI"],
+                "difficulty": "beginner",
+                "description": "Learn AI concepts, machine learning, computer vision, and natural language processing on Azure",
+                "modules": [
+                    "Introduction to AI",
+                    "Machine Learning fundamentals",
+                    "Computer Vision concepts",
+                    "Natural Language Processing",
+                    "Conversational AI and bots"
+                ]
+            },
+            "Azure": {
+                "title": "Microsoft Azure Fundamentals",
+                "url": "https://learn.microsoft.com/training/paths/azure-fundamentals/",
+                "duration_hours": 14,
+                "topics_covered": ["Cloud Concepts", "Azure Services", "Security", "Privacy", "Pricing", "Support"],
+                "difficulty": "beginner",
+                "description": "Learn cloud computing basics and core Azure services, security, pricing, and support",
+                "modules": [
+                    "Cloud computing fundamentals",
+                    "Core Azure services",
+                    "Azure security and compliance",
+                    "Azure pricing and support"
+                ]
+            },
+            "Data": {
+                "title": "Microsoft Azure Data Fundamentals",
+                "url": "https://learn.microsoft.com/training/paths/azure-data-fundamentals-explore-core-data-concepts/",
+                "duration_hours": 11,
+                "topics_covered": ["Core Data Concepts", "Relational Data", "Non-relational Data", "Analytics Workloads"],
+                "difficulty": "beginner",
+                "description": "Learn core data concepts, relational and non-relational data on Azure, and analytics workloads",
+                "modules": [
+                    "Core data concepts",
+                    "Relational data on Azure",
+                    "Non-relational data on Azure",
+                    "Analytics workloads on Azure"
+                ]
+            },
+            "Security": {
+                "title": "Microsoft Security, Compliance, and Identity Fundamentals",
+                "url": "https://learn.microsoft.com/training/paths/describe-concepts-of-security-compliance-identity/",
+                "duration_hours": 10,
+                "topics_covered": ["Security Concepts", "Identity Concepts", "Compliance Management", "Information Protection"],
+                "difficulty": "beginner",
+                "description": "Learn security, compliance, and identity concepts and solutions",
+                "modules": [
+                    "Security and compliance concepts",
+                    "Identity concepts",
+                    "Microsoft Entra capabilities",
+                    "Microsoft security solutions"
+                ]
             }
-            
-        except Exception as e:
-            self.log(f"Error during curation: {e}", level="error")
-            # Return default paths as fallback
-            return {
-                "learning_paths": [path.model_dump() for path in self._get_default_paths(topic_names)],
-                "status": "fallback"
-            }
-    
-    def _parse_learning_paths(self, response: str, topics: List[str]) -> List[LearningPath]:
-        """Parse LLM response into LearningPath objects"""
-        try:
-            # Try to parse JSON response
-            data = json.loads(response)
-            if isinstance(data, dict) and "learning_paths" in data:
-                paths_data = data["learning_paths"]
-            elif isinstance(data, list):
-                paths_data = data
-            else:
-                # If parsing fails, return default paths
-                return self._get_default_paths(topics)
-            
-            paths = []
-            for path_data in paths_data:
-                try:
-                    path = LearningPath(**path_data)
-                    paths.append(path)
-                except Exception:
-                    continue
-            
-            return paths if paths else self._get_default_paths(topics)
-            
-        except Exception:
-            return self._get_default_paths(topics)
-    
-    def _get_default_paths(self, topics: List[str]) -> List[LearningPath]:
-        """Return default learning paths for common topics"""
-        # These are example paths - replace with actual Microsoft Learn paths
-        default_paths = [
-            LearningPath(
-                title="Azure Fundamentals",
-                url="https://learn.microsoft.com/training/paths/azure-fundamentals/",
-                duration_hours=10.5,
-                topics_covered=["Cloud Concepts", "Azure Services", "Security", "Pricing"],
-                difficulty=DifficultyLevel.BEGINNER,
-                description="Learn cloud computing basics and core Azure services"
-            ),
-            LearningPath(
-                title="Azure AI Fundamentals",
-                url="https://learn.microsoft.com/training/paths/get-started-with-artificial-intelligence-on-azure/",
-                duration_hours=8.0,
-                topics_covered=["AI Concepts", "Machine Learning", "Computer Vision", "NLP"],
-                difficulty=DifficultyLevel.BEGINNER,
-                description="Introduction to AI and machine learning on Azure"
-            ),
-            LearningPath(
-                title="Azure Developer",
-                url="https://learn.microsoft.com/training/paths/azure-developer/",
-                duration_hours=15.0,
-                topics_covered=["App Service", "Functions", "Storage", "Security"],
-                difficulty=DifficultyLevel.INTERMEDIATE,
-                description="Build and deploy applications on Azure"
-            ),
-        ]
+        }
         
-        # Filter paths based on topic keywords
-        relevant_paths = []
-        for path in default_paths:
-            for topic in topics:
-                if any(keyword.lower() in topic.lower() 
-                       for keyword in path.topics_covered + [path.title]):
-                    relevant_paths.append(path)
+        learning_paths = []
+        for topic in topic_names:
+            logger.debug(f"  → Processing topic: {topic}")
+            
+            # Match topic to catalog
+            matched = False
+            for key, path_data in catalog.items():
+                if key.lower() in topic.lower():
+                    learning_paths.append(path_data)
+                    logger.info(f"  ✓ Matched '{topic}' to '{path_data['title']}'")
+                    matched = True
                     break
+            
+            if not matched:
+                # Create generic path if no match
+                learning_paths.append({
+                    "title": f"Microsoft Learn: {topic}",
+                    "url": "https://learn.microsoft.com/training/",
+                    "duration_hours": 10,
+                    "topics_covered": [topic],
+                    "difficulty": "beginner",
+                    "description": f"Comprehensive learning path for {topic}",
+                    "modules": [f"{topic} fundamentals", f"Advanced {topic} concepts"]
+                })
+                logger.info(f"  ℹ Created generic path for '{topic}'")
         
-        return relevant_paths if relevant_paths else default_paths[:2]
+        logger.info(f"✅ Curated {len(learning_paths)} learning paths")
+        return {"learning_paths": learning_paths}
+    
+    def curate_learning_paths(self, topics):
+        definition = PromptAgentDefinition(
+            model=os.environ["MODEL_DEPLOYMENT_NAME"],
+            instructions=self.instructions,
+        )
+        agent_version = project_client.agents.create_version(
+            agent_name=self.agent_name,
+            definition=definition,
+        )
+        print(f"Agent version created: {agent_version.version}")
+        return f"Learning paths curated for topics: {', '.join(topics)}"
+
+# Example usage
+if __name__ == "__main__":
+    agent = LearningPathCuratorAgent()
+    topics = ["Azure Fundamentals", "AI-900"]
+    print("Curating learning paths...")
+    learning_paths = agent.curate_learning_paths(topics)
+    print("Learning Paths:", learning_paths)

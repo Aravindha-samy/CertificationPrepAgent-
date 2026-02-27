@@ -23,8 +23,8 @@ secure-smtplib>=0.1.1
 rich>=13.7.0  # For beautiful console output
 loguru>=0.7.2  # For better logging
 
-# Microsoft Agent Framework (for local orchestration)
-# microsoft-agent-framework>=0.1.0
+# Microsoft Agent Framework (for Foundry agents)
+agent-framework>=0.1.0
 
 # Tracing and Observability
 azure-monitor-opentelemetry>=1.0.0

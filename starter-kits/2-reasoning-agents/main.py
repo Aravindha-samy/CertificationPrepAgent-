@@ -99,7 +99,24 @@ async def run_demo():
     # Phase 2: Assessment
     print_header("PHASE 2: ASSESSMENT")
     
-    assessment_results = await orchestrator.assess_student(topics=topics, num_questions=5)
+    # Ask how many questions the user wants
+    console.print("[bold cyan]How many questions would you like in your assessment?[/bold cyan]")
+    num_questions_input = console.input("[bold]Number of questions (default: 5):[/bold] ") or "5"
+    try:
+        num_questions = int(num_questions_input)
+        if num_questions < 1:
+            console.print("[yellow]⚠ Number must be at least 1. Using default (5).[/yellow]")
+            num_questions = 5
+        elif num_questions > 20:
+            console.print("[yellow]⚠ Maximum 20 questions allowed. Using 20.[/yellow]")
+            num_questions = 20
+    except ValueError:
+        console.print("[yellow]⚠ Invalid input. Using default (5 questions).[/yellow]")
+        num_questions = 5
+    
+    console.print(f"\n[green]✓ Generating {num_questions} questions for your assessment...[/green]\n")
+    
+    assessment_results = await orchestrator.assess_student(topics=topics, num_questions=num_questions)
     
     if assessment_results["status"] != "success":
         console.print("[red]❌ Error generating assessment. Check logs for details.[/red]")

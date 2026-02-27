@@ -74,6 +74,7 @@ class CertificationPrepOrchestrator:
         try:
             # Step 1: Learning Path Curation
             logger.info("Phase 1: Curating learning paths...")
+            logger.debug(f"→ Delegating to LearningPathCuratorAgent...")
             learning_input = {
                 "topics": [{"name": topic} for topic in topics]
             }
@@ -83,16 +84,22 @@ class CertificationPrepOrchestrator:
             
             # Step 2: Study Plan Generation
             logger.info("Phase 2: Generating study plan...")
+            logger.debug(f"→ Delegating to StudyPlanGeneratorAgent...")
             plan_input = {
                 "learning_paths": learning_output["learning_paths"],
                 "hours_per_week": hours_per_week
             }
             plan_output = await self.plan_generator.execute(plan_input)
             workflow_state["study_plan"] = plan_output["study_plan"]
+            study_plan = plan_output["study_plan"]
             logger.info("✓ Study plan generated")
+            logger.debug(f"  → Total hours: {study_plan.get('total_hours', 0)}")
+            logger.debug(f"  → Sessions: {len(study_plan.get('sessions', []))}")
+            logger.debug(f"  → Duration: {study_plan.get('weeks_needed', 0)} weeks")
             
             # Step 3: Engagement Setup
             logger.info("Phase 3: Setting up engagement plan...")
+            logger.debug(f"→ Delegating to EngagementAgent...")
             engagement_input = {
                 "study_plan": plan_output["study_plan"],
                 "student_email": student_email,
@@ -138,6 +145,7 @@ class CertificationPrepOrchestrator:
         logger.info(f"Generating assessment for topics: {', '.join(topics)}")
         
         try:
+            logger.debug(f"→ Delegating to AssessmentAgent (action: generate)...")
             assessment_input = {
                 "action": "generate",
                 "topics": topics,
@@ -146,7 +154,8 @@ class CertificationPrepOrchestrator:
             
             assessment_output = await self.assessment_agent.execute(assessment_input)
             
-            logger.info(f"✅ Assessment generated with {num_questions} questions")
+            questions = assessment_output["assessment"].get("questions", [])
+            logger.info(f"✅ Assessment generated with {len(questions)} questions")
             
             return {
                 "status": "success",
@@ -182,6 +191,7 @@ class CertificationPrepOrchestrator:
         
         try:
             # Step 1: Evaluate the assessment
+            logger.debug(f"→ Delegating to AssessmentAgent (action: evaluate)...")
             evaluation_input = {
                 "action": "evaluate",
                 "assessment": assessment,
@@ -199,6 +209,7 @@ class CertificationPrepOrchestrator:
             # Step 2: Get certification recommendation or improvement plan
             if passed:
                 logger.info("Student passed! Generating certification recommendations...")
+                logger.debug(f"→ Delegating to CertificationAgent...")
                 cert_input = {
                     "topics": topics,
                     "passed": True,
@@ -206,12 +217,13 @@ class CertificationPrepOrchestrator:
                 }
                 cert_output = await self.certification_agent.execute(cert_input)
                 
-                logger.info("✅ Certification recommendations generated")
+                logger.info(f"✅ Generated {len(cert_output.get('recommendations', []))} certification recommendations")
                 
                 return {
                     "status": "success",
                     "passed": True,
                     "evaluation": result,
+                    "assessment": assessment,
                     "recommendations": cert_output["recommendations"],
                     "primary_recommendation": cert_output["primary_recommendation"],
                     "next_action": "schedule_certification_exam"
@@ -221,7 +233,10 @@ class CertificationPrepOrchestrator:
                 
                 areas_to_improve = result.get("areas_to_improve", [])
                 
-                logger.info(f"Areas to improve: {', '.join(areas_to_improve)}")
+                if areas_to_improve:
+                    logger.info(f"Areas to improve: {', '.join(areas_to_improve)}")
+                else:
+                    logger.info("General review needed across all topics")
                 
                 return {
                     "status": "success",

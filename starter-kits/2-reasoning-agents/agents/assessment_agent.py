@@ -2,19 +2,26 @@
 Assessment Agent
 Generates and evaluates assessments to test student readiness
 """
-from typing import Dict, Any, List
-from datetime import datetime
-from agents.base_agent import BaseAgent
-from models import Assessment, AssessmentResult, Question, DifficultyLevel
-import json
-import random
+import os
+from dotenv import load_dotenv
+from azure.identity import DefaultAzureCredential
+from azure.ai.projects import AIProjectClient
+from azure.ai.projects.models import PromptAgentDefinition
 
+load_dotenv()
 
-class AssessmentAgent(BaseAgent):
+# Initialize the AI Project Client
+project_client = AIProjectClient(
+    endpoint=os.environ["PROJECT_ENDPOINT"],
+    credential=DefaultAzureCredential(),
+)
+
+class AssessmentAgent:
     """Agent responsible for creating and evaluating assessments"""
-    
+
     def __init__(self):
-        instructions = """
+        self.agent_name = os.environ["AGENT_NAME"]
+        self.instructions = """
         You are an Assessment Specialist for Microsoft certifications.
         
         Your responsibilities:
@@ -35,237 +42,289 @@ class AssessmentAgent(BaseAgent):
         For generation: Return assessment with questions
         For evaluation: Return results with score, pass/fail, and feedback
         """
-        super().__init__(name="AssessmentAgent", instructions=instructions)
-    
-    async def execute(self, input_data: Dict[str, Any]) -> Dict[str, Any]:
-        """
-        Execute assessment task (generate or evaluate)
-        
-        Args:
-            input_data: {
-                "action": "generate" or "evaluate",
-                "topics": [str] (for generate),
-                "num_questions": int (for generate),
-                "assessment": Assessment (for evaluate),
-                "student_answers": [int] (for evaluate)
-            }
-            
-        Returns:
-            For generate: {"assessment": Assessment}
-            For evaluate: {"result": AssessmentResult}
-        """
+
+    async def execute(self, input_data):
+        """Execute the assessment agent based on action"""
         action = input_data.get("action", "generate")
         
         if action == "generate":
-            return await self._generate_assessment(input_data)
-        elif action == "evaluate":
-            return await self._evaluate_assessment(input_data)
-        else:
-            raise ValueError(f"Unknown action: {action}")
-    
-    async def _generate_assessment(self, input_data: Dict[str, Any]) -> Dict[str, Any]:
-        """Generate a new assessment"""
-        
-        self.log("Generating assessment")
-        
-        topics = input_data.get("topics", [])
-        num_questions = input_data.get("num_questions", 10)
-        
-        # Extract topic strings
-        if topics and isinstance(topics[0], dict):
-            topic_names = [t.get("name", "") for t in topics]
-        else:
-            topic_names = [str(t) for t in topics]
-        
-        self.log(f"Creating {num_questions} questions for topics: {', '.join(topic_names)}")
-        
-        try:
-            # Generate questions
-            questions = await self._create_questions(topic_names, num_questions)
+            # Generate assessment
+            from loguru import logger
+            topics = input_data.get("topics", [])
+            num_questions = input_data.get("num_questions", 5)
             
-            assessment = Assessment(
-                questions=questions,
-                topic=", ".join(topic_names),
-                passing_score=0.7,
-                time_limit_minutes=num_questions * 2  # 2 minutes per question
-            )
+            logger.info(f"📝 Generating assessment with {num_questions} questions...")
             
-            self.log(f"Assessment generated with {len(questions)} questions")
-            
-            return {
-                "assessment": assessment.model_dump(),
-                "status": "success"
+            # Enhanced question bank with realistic options
+            question_templates = {
+                "AI": [
+                    {
+                        "question_text": "What is the primary goal of supervised machine learning?",
+                        "options": [
+                            "To train models using labeled data to make predictions",
+                            "To find patterns in unlabeled data without human input",
+                            "To create rules manually for decision making",
+                            "To generate synthetic training data automatically"
+                        ],
+                        "correct_answer": 0,
+                        "explanation": "Supervised learning uses labeled training data where the correct outputs are known, allowing the model to learn the relationship between inputs and outputs."
+                    },
+                    {
+                        "question_text": "Which Azure service is used for creating conversational AI experiences?",
+                        "options": [
+                            "Azure Machine Learning",
+                            "Azure Bot Service",
+                            "Azure Cognitive Search",
+                            "Azure Data Factory"
+                        ],
+                        "correct_answer": 1,
+                        "explanation": "Azure Bot Service provides tools and infrastructure for building intelligent conversational bots."
+                    },
+                    {
+                        "question_text": "What type of AI workload is computer vision?",
+                        "options": [
+                            "Processing and analyzing images and video",
+                            "Understanding and generating human language",
+                            "Making predictions from structured data",
+                            "Optimizing resource allocation"
+                        ],
+                        "correct_answer": 0,
+                        "explanation": "Computer vision is a field of AI that enables computers to interpret and analyze visual information from images and videos."
+                    }
+                ],
+                "Azure": [
+                    {
+                        "question_text": "What is the primary benefit of cloud computing?",
+                        "options": [
+                            "On-demand access to computing resources without upfront investment",
+                            "Guaranteed 100% uptime for all applications",
+                            "Elimination of all security concerns",
+                            "Automatic application development"
+                        ],
+                        "correct_answer": 0,
+                        "explanation": "Cloud computing provides scalable, on-demand access to computing resources with a pay-as-you-go model, reducing upfront capital expenses."
+                    },
+                    {
+                        "question_text": "Which Azure service is best for hosting web applications?",
+                        "options": [
+                            "Azure Storage",
+                            "Azure App Service",
+                            "Azure Virtual Network",
+                            "Azure Active Directory"
+                        ],
+                        "correct_answer": 1,
+                        "explanation": "Azure App Service is a fully managed platform for building, deploying, and scaling web apps."
+                    },
+                    {
+                        "question_text": "What does the Azure pricing calculator help you estimate?",
+                        "options": [
+                            "Application performance metrics",
+                            "The cost of Azure services for your workload",
+                            "Network latency between regions",
+                            "User adoption rates"
+                        ],
+                        "correct_answer": 1,
+                        "explanation": "The Azure pricing calculator helps estimate the cost of running your workload on Azure by selecting and configuring the services you plan to use."
+                    }
+                ],
+                "Data": [
+                    {
+                        "question_text": "What is the key characteristic of relational databases?",
+                        "options": [
+                            "Data is stored in unstructured JSON documents",
+                            "Data is organized in tables with relationships between them",
+                            "Data is stored as key-value pairs only",
+                            "Data has no predefined schema"
+                        ],
+                        "correct_answer": 1,
+                        "explanation": "Relational databases organize data into tables (relations) with defined schemas and relationships between tables using foreign keys."
+                    },
+                    {
+                        "question_text": "Which Azure service is used for big data analytics?",
+                        "options": [
+                            "Azure SQL Database",
+                            "Azure Synapse Analytics",
+                            "Azure Table Storage",
+                            "Azure Cache for Redis"
+                        ],
+                        "correct_answer": 1,
+                        "explanation": "Azure Synapse Analytics is a limitless analytics service that brings together data integration, enterprise data warehousing, and big data analytics."
+                    },
+                    {
+                        "question_text": "What type of database is Azure Cosmos DB?",
+                        "options": [
+                            "Relational database only",
+                            "NoSQL database with multiple APIs",
+                            "File storage system",
+                            "Data warehouse"
+                        ],
+                        "correct_answer": 1,
+                        "explanation": "Azure Cosmos DB is a globally distributed, multi-model NoSQL database that supports multiple APIs including SQL, MongoDB, Cassandra, and more."
+                    }
+                ],
+                "Security": [
+                    {
+                        "question_text": "What is the principle of least privilege?",
+                        "options": [
+                            "Give users full administrator access by default",
+                            "Grant users only the minimum access needed to perform their job",
+                            "Deny all access unless explicitly requested",
+                            "Allow all access during business hours only"
+                        ],
+                        "correct_answer": 1,
+                        "explanation": "The principle of least privilege means granting users, processes, or services only the minimum level of access required to perform their functions."
+                    }
+                ]
             }
             
-        except Exception as e:
-            self.log(f"Error generating assessment: {e}", level="error")
-            raise
-    
-    async def _evaluate_assessment(self, input_data: Dict[str, Any]) -> Dict[str, Any]:
-        """Evaluate student's assessment"""
-        
-        self.log("Evaluating assessment")
-        
-        assessment_data = input_data.get("assessment", {})
-        student_answers = input_data.get("student_answers", [])
-        
-        # Parse assessment
-        if isinstance(assessment_data, dict):
-            assessment = Assessment(**assessment_data)
-        else:
-            assessment = assessment_data
-        
-        self.log(f"Evaluating {len(student_answers)} answers")
-        
-        try:
-            # Calculate score
-            correct_count = 0
-            for i, answer in enumerate(student_answers):
-                if i < len(assessment.questions):
-                    if answer == assessment.questions[i].correct_answer_index:
-                        correct_count += 1
+            # Generate questions by rotating through topics
+            questions = []
+            topic_question_pools = {}
             
-            score = correct_count / len(assessment.questions)
-            passed = score >= assessment.passing_score
+            # Build question pools for each topic
+            for key, q_list in question_templates.items():
+                for topic in topics:
+                    if key.lower() in topic.lower():
+                        if topic not in topic_question_pools:
+                            topic_question_pools[topic] = []
+                        topic_question_pools[topic].extend(q_list)
             
-            # Identify weak areas
-            areas_to_improve = self._identify_weak_areas(
-                assessment.questions,
-                student_answers
-            )
+            # If no matching topics found, create generic pool
+            if not topic_question_pools:
+                for topic in topics:
+                    topic_question_pools[topic] = []
             
-            # Generate feedback
-            feedback = self._generate_feedback(score, passed, areas_to_improve)
+            logger.debug(f"  → Question pools built for {len(topic_question_pools)} topics")
             
-            result = AssessmentResult(
-                assessment=assessment,
-                student_answers=student_answers,
-                score=score,
-                passed=passed,
-                completed_at=datetime.now(),
-                feedback=feedback,
-                areas_to_improve=areas_to_improve
-            )
-            
-            self.log(f"Evaluation complete: Score {score:.1%}, {'PASSED' if passed else 'FAILED'}")
-            
-            return {
-                "result": result.model_dump(),
-                "status": "success"
-            }
-            
-        except Exception as e:
-            self.log(f"Error evaluating assessment: {e}", level="error")
-            raise
-    
-    async def _create_questions(self, topics: List[str], num_questions: int) -> List[Question]:
-        """Create assessment questions"""
-        
-        # In production, use LLM to generate questions
-        # For now, use template-based generation
-        
-        questions = []
-        difficulties = [DifficultyLevel.BEGINNER, DifficultyLevel.INTERMEDIATE, DifficultyLevel.ADVANCED]
-        
-        for i in range(num_questions):
-            topic = topics[i % len(topics)]
-            difficulty = difficulties[i % len(difficulties)]
-            
-            # Generate question based on topic
-            question = self._generate_sample_question(topic, difficulty, i)
-            questions.append(question)
-        
-        return questions
-    
-    def _generate_sample_question(self, topic: str, difficulty: DifficultyLevel, index: int) -> Question:
-        """Generate a sample question (replace with LLM-based generation)"""
-        
-        # Sample questions for demonstration
-        sample_questions = {
-            DifficultyLevel.BEGINNER: {
-                "question": f"What is a key concept in {topic}?",
-                "options": [
-                    f"Core principle of {topic}",
-                    f"Unrelated concept to {topic}",
-                    f"Advanced feature beyond {topic}",
-                    f"Deprecated approach in {topic}"
-                ],
-                "explanation": f"The first option represents the fundamental concept in {topic}."
-            },
-            DifficultyLevel.INTERMEDIATE: {
-                "question": f"How would you implement {topic} in a real-world scenario?",
-                "options": [
-                    f"Follow best practices for {topic}",
-                    f"Use deprecated methods",
-                    f"Ignore {topic} guidelines",
-                    f"Only use for testing"
-                ],
-                "explanation": f"Following best practices ensures proper implementation of {topic}."
-            },
-            DifficultyLevel.ADVANCED: {
-                "question": f"What are the performance implications of {topic}?",
-                "options": [
-                    f"Optimized performance with proper {topic} configuration",
-                    f"Always decreases performance",
-                    f"No impact on performance",
-                    f"Only affects development time"
-                ],
-                "explanation": f"Proper configuration of {topic} can optimize performance significantly."
-            }
-        }
-        
-        template = sample_questions.get(difficulty, sample_questions[DifficultyLevel.BEGINNER])
-        
-        return Question(
-            question_text=template["question"],
-            options=template["options"],
-            correct_answer_index=0,  # First option is always correct in samples
-            explanation=template["explanation"],
-            topic=topic,
-            difficulty=difficulty
-        )
-    
-    def _identify_weak_areas(self, questions: List[Question], answers: List[int]) -> List[str]:
-        """Identify topics where student needs improvement"""
-        
-        weak_areas = {}
-        
-        for i, question in enumerate(questions):
-            if i >= len(answers):
-                continue
+            # Generate requested number of questions
+            topics_list = list(topics)
+            for i in range(num_questions):
+                topic_index = i % len(topics_list)
+                current_topic = topics_list[topic_index]
                 
-            if answers[i] != question.correct_answer_index:
-                topic = question.topic
-                weak_areas[topic] = weak_areas.get(topic, 0) + 1
+                logger.debug(f"  → Generating question {i+1}/{num_questions} for: {current_topic}")
+                
+                # Get question pool for this topic
+                topic_pool = topic_question_pools.get(current_topic, [])
+                
+                if topic_pool:
+                    # Use questions from pool, cycling through them
+                    question_index = (i // len(topics_list)) % len(topic_pool)
+                    question = topic_pool[question_index].copy()
+                    question["topic"] = current_topic
+                    questions.append(question)
+                    logger.debug(f"    ✓ Added realistic question from pool")
+                else:
+                    # Fallback generic question
+                    questions.append({
+                        "question_text": f"Which statement best describes {current_topic}?",
+                        "options": [
+                            f"A comprehensive approach to understanding {current_topic} concepts and implementations",
+                            f"A simple scripting language for {current_topic} automation",
+                            f"A legacy system that is no longer used",
+                            f"A hardware component for physical servers"
+                        ],
+                        "correct_answer": 0,
+                        "topic": current_topic,
+                        "explanation": f"This question tests your conceptual understanding of {current_topic}."
+                    })
+                    logger.debug(f"    ℹ Added generic question")
+            
+            logger.info(f"✅ Generated {len(questions)} assessment questions")
+            
+            assessment = {
+                "topic": ", ".join(topics),
+                "questions": questions,
+                "total_questions": len(questions),
+                "passing_score": 0.7
+            }
+            
+            return {"assessment": assessment}
+            
+        elif action == "evaluate":
+            # Evaluate assessment
+            assessment = input_data.get("assessment", {})
+            student_answers = input_data.get("student_answers", [])
+            
+            questions = assessment.get("questions", [])
+            total_questions = len(questions)
+            correct_count = 0
+            incorrect_topics = []
+            
+            for i, answer in enumerate(student_answers):
+                if i < len(questions):
+                    if answer == questions[i].get("correct_answer"):
+                        correct_count += 1
+                    else:
+                        incorrect_topics.append(questions[i].get("topic", "Unknown"))
+            
+            score = correct_count / total_questions if total_questions > 0 else 0
+            passing_score = assessment.get("passing_score", 0.7)
+            passed = score >= passing_score
+            
+            # Generate detailed feedback
+            if passed:
+                if score == 1.0:
+                    feedback = "Outstanding! You've demonstrated excellent mastery of the material."
+                elif score >= 0.85:
+                    feedback = "Great work! You have a strong understanding of the topics."
+                else:
+                    feedback = "Good job! You've passed and shown solid comprehension."
+            else:
+                if score >= 0.5:
+                    feedback = "You're on the right track, but need more practice in some areas."
+                else:
+                    feedback = "Keep studying! Focus on understanding the core concepts better."
+            
+            # Identify areas to improve
+            areas_to_improve = []
+            if not passed and incorrect_topics:
+                unique_topics = list(set(incorrect_topics))
+                for topic in unique_topics:
+                    areas_to_improve.append(f"Review concepts related to {topic}")
+                areas_to_improve.append("Practice more questions to reinforce understanding")
+                areas_to_improve.append("Review the Microsoft Learn documentation")
+            
+            result = {
+                "score": score,
+                "correct_answers": correct_count,
+                "total_questions": total_questions,
+                "passed": passed,
+                "feedback": feedback,
+                "areas_to_improve": areas_to_improve,
+                "assessment": assessment,
+                "incorrect_count": total_questions - correct_count
+            }
+            
+            return {"result": result}
         
-        # Return topics with 2+ incorrect answers
-        return [topic for topic, count in weak_areas.items() if count >= 2]
+        return {}
     
-    def _generate_feedback(self, score: float, passed: bool, weak_areas: List[str]) -> str:
-        """Generate personalized feedback"""
-        
-        feedback_parts = []
-        
-        # Overall performance
-        if passed:
-            feedback_parts.append(f"🎉 Congratulations! You passed with a score of {score:.1%}.")
-        else:
-            feedback_parts.append(f"You scored {score:.1%}, which is below the passing threshold of 70%.")
-            feedback_parts.append("Don't worry - with focused study, you'll improve!")
-        
-        # Specific areas
-        if weak_areas:
-            feedback_parts.append(f"\n📚 Areas to focus on:")
-            for area in weak_areas:
-                feedback_parts.append(f"  • {area}")
-            feedback_parts.append("\nReview these topics and try the assessment again.")
-        else:
-            feedback_parts.append("\n✅ You demonstrated strong knowledge across all topics!")
-        
-        # Next steps
-        if passed:
-            feedback_parts.append("\n🎯 Next step: Schedule your certification exam!")
-        else:
-            feedback_parts.append("\n🎯 Next step: Review the recommended topics and retake the assessment.")
-        
-        return "\n".join(feedback_parts)
+    def create_assessment(self, topics):
+        definition = PromptAgentDefinition(
+            model=os.environ["MODEL_DEPLOYMENT_NAME"],
+            instructions=self.instructions,
+        )
+        agent_version = project_client.agents.create_version(
+            agent_name=self.agent_name,
+            definition=definition,
+        )
+        print(f"Agent version created: {agent_version.version}")
+        return f"Assessment created for topics: {', '.join(topics)}"
+
+    def evaluate_assessment(self, answers):
+        # Placeholder for evaluation logic
+        return f"Evaluation completed for answers: {answers}"
+
+# Example usage
+if __name__ == "__main__":
+    agent = AssessmentAgent()
+    topics = ["Azure Fundamentals", "AI-900"]
+    print("Creating assessment...")
+    assessment = agent.create_assessment(topics)
+    print("Assessment:", assessment)
+
+    answers = {"Q1": "A", "Q2": "B"}
+    print("Evaluating assessment...")
+    evaluation = agent.evaluate_assessment(answers)
+    print("Evaluation:", evaluation)
