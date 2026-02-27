@@ -1,0 +1,165 @@
+# Sequential Certification Preparation Workflow
+# Microsoft Foundry Workflow Definition
+# Pattern: Sequential - agents execute in order
+
+name: "certification-prep-sequential"
+description: "Multi-agent workflow for Microsoft certification exam preparation"
+version: "1.0.0"
+
+# Input variables
+inputs:
+  student_name:
+    type: string
+    required: true
+    description: "Student's name"
+  
+  student_email:
+    type: string
+    required: true
+    description: "Student's email for notifications"
+  
+  topics:
+    type: array
+    items:
+      type: string
+    required: true
+    description: "List of topics to study"
+  
+  hours_per_week:
+    type: number
+    default: 10
+    description: "Available study hours per week"
+
+# Workflow nodes
+nodes:
+  # Node 1: Learning Path Curation
+  - id: "curator_agent"
+    type: "agent"
+    agent_reference: "learning-path-curator"
+    inputs:
+      topics: "{{inputs.topics}}"
+    outputs:
+      learning_paths: "curator_agent.response"
+    save_output_as: "learning_paths_result"
+  
+  # Node 2: Study Plan Generation
+  - id: "planner_agent"
+    type: "agent"
+    agent_reference: "study-plan-generator"
+    inputs:
+      learning_paths: "{{learning_paths_result}}"
+      hours_per_week: "{{inputs.hours_per_week}}"
+    outputs:
+      study_plan: "planner_agent.response"
+    save_output_as: "study_plan_result"
+  
+  # Node 3: Engagement Setup
+  - id: "engagement_agent"
+    type: "agent"
+    agent_reference: "engagement-agent"
+    inputs:
+      study_plan: "{{study_plan_result}}"
+      student_email: "{{inputs.student_email}}"
+      student_name: "{{inputs.student_name}}"
+    outputs:
+      engagement_plan: "engagement_agent.response"
+    save_output_as: "engagement_result"
+  
+  # Node 4: Human-in-the-Loop - Student Confirms Readiness
+  - id: "wait_for_readiness"
+    type: "human_input"
+    prompt: "Your study plan is ready! Are you ready to take the assessment?"
+    input_type: "boolean"
+    save_as: "student_ready"
+  
+  # Node 5: Conditional Branch
+  - id: "check_readiness"
+    type: "condition"
+    condition: "{{student_ready}} == true"
+    if_true: "assessment_agent"
+    if_false: "end_workflow"
+  
+  # Node 6: Assessment Generation
+  - id: "assessment_agent"
+    type: "agent"
+    agent_reference: "assessment-agent"
+    inputs:
+      action: "generate"
+      topics: "{{inputs.topics}}"
+      num_questions: 10
+    outputs:
+      assessment: "assessment_agent.response"
+    save_output_as: "assessment_result"
+  
+  # Node 7: Send Assessment to Student
+  - id: "send_assessment"
+    type: "message"
+    message: "Assessment ready with {{assessment_result.questions.length}} questions. Please complete it."
+  
+  # Node 8: Wait for Student Answers
+  - id: "wait_for_answers"
+    type: "human_input"
+    prompt: "Please provide your answers to the assessment"
+    input_type: "array"
+    save_as: "student_answers"
+  
+  # Node 9: Evaluate Assessment
+  - id: "evaluate_assessment"
+    type: "agent"
+    agent_reference: "assessment-agent"
+    inputs:
+      action: "evaluate"
+      assessment: "{{assessment_result}}"
+      student_answers: "{{student_answers}}"
+    outputs:
+      evaluation: "evaluate_assessment.response"
+    save_output_as: "evaluation_result"
+  
+  # Node 10: Conditional - Pass or Fail
+  - id: "check_pass_fail"
+    type: "condition"
+    condition: "{{evaluation_result.passed}} == true"
+    if_true: "certification_agent"
+    if_false: "retry_message"
+  
+  # Node 11: Certification Recommendation (if passed)
+  - id: "certification_agent"
+    type: "agent"
+    agent_reference: "certification-agent"
+    inputs:
+      topics: "{{inputs.topics}}"
+      passed: true
+      assessment_result: "{{evaluation_result}}"
+    outputs:
+      recommendations: "certification_agent.response"
+    save_output_as: "certification_recommendations"
+    next: "end_workflow"
+  
+  # Node 12: Retry Message (if failed)
+  - id: "retry_message"
+    type: "message"
+    message: "Keep studying! Review the feedback and try again when ready."
+    next: "end_workflow"
+  
+  # End Node
+  - id: "end_workflow"
+    type: "end"
+    outputs:
+      study_plan: "{{study_plan_result}}"
+      engagement_plan: "{{engagement_result}}"
+      evaluation: "{{evaluation_result}}"
+      recommendations: "{{certification_recommendations}}"
+
+# Workflow metadata
+metadata:
+  author: "Agents League Participant"
+  created_date: "2026-02-26"
+  tags:
+    - "certification"
+    - "education"
+    - "multi-agent"
+    - "sequential"
+  supported_models:
+    - "gpt-4o"
+    - "gpt-4"
+    - "gpt-4-turbo"

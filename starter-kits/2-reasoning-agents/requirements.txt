@@ -1,0 +1,42 @@
+# Azure AI Foundry SDK 2.x (preview) - for Foundry (new) portal
+azure-ai-projects>=2.0.0b1
+azure-identity>=1.15.0
+azure-ai-inference==1.0.0b9
+
+# OpenAI SDK (used with Foundry)
+openai>=1.12.0
+
+# Environment management
+python-dotenv>=1.0.0
+
+# Data handling
+pydantic>=2.0.0
+requests>=2.31.0
+
+# Async support
+aiohttp>=3.9.0
+
+# Email support (for engagement agent)
+secure-smtplib>=0.1.1
+
+# Utilities
+rich>=13.7.0  # For beautiful console output
+loguru>=0.7.2  # For better logging
+
+# Microsoft Agent Framework (for local orchestration)
+# microsoft-agent-framework>=0.1.0
+
+# Tracing and Observability
+azure-monitor-opentelemetry>=1.0.0
+opentelemetry-api>=1.20.0
+opentelemetry-sdk>=1.20.0
+
+# Evaluation
+azure-ai-evaluation>=1.0.0
+
+# Optional: MCP support
+# mcp>=0.1.0
+
+# Testing
+pytest>=8.0.0
+pytest-asyncio>=0.23.0
